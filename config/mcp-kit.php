@@ -355,7 +355,11 @@ return [
         // never sees. Short on purpose — the link is the credential.
         'link_route' => '/mcp/uploads/link',
         'link_minutes' => (int) env('MCP_UPLOAD_LINK_MINUTES', 30),
-        'disk' => 'local',
+        // Any filesystem disk. The local disk lives on one machine, so on
+        // Laravel Cloud or behind a load balancer point this at a private
+        // bucket's disk: the upload and the tool call may hit different
+        // instances. Tools still get a local path from stagedPath().
+        'disk' => env('MCP_UPLOADS_DISK', 'local'),
         'path' => 'mcp-uploads',
         'ttl_days' => (int) env('MCP_UPLOAD_TTL_DAYS', 3),
         'max_kb' => 51200,

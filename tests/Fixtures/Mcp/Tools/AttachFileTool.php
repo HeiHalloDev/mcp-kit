@@ -49,7 +49,8 @@ class AttachFileTool extends StaffTool
             return Response::error($upload);
         }
 
-        $contents = file_get_contents($this->stagedPath($upload));
+        $path = $this->stagedPath($upload);
+        $contents = file_get_contents($path);
 
         $this->uploadConsumed($upload, target: 'thing#'.$thing->id);
 
@@ -57,6 +58,8 @@ class AttachFileTool extends StaffTool
             'attached' => $upload->name,
             'to' => $thing->name,
             'bytes' => strlen((string) $contents),
+            'sha256' => hash('sha256', (string) $contents),
+            'path' => $path,
         ]);
     }
 }

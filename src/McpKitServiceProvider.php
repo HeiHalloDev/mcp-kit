@@ -39,6 +39,7 @@ use HeiHallo\McpKit\Neighbours\Neighbours;
 use HeiHallo\McpKit\Playbooks\PlaybookLimits;
 use HeiHallo\McpKit\Playbooks\PlaybookPrompts;
 use HeiHallo\McpKit\Servers\ServerRegistry;
+use HeiHallo\McpKit\Uploads\StagedCopies;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
@@ -94,6 +95,7 @@ class McpKitServiceProvider extends ServiceProvider
         $this->app->scoped(CurrentTask::class);
         $this->app->singleton(Neighbours::class);
         $this->app->singleton(Hints::class);
+        $this->app->singleton(StagedCopies::class);
         $this->app->bind(PlaybookLimits::class, fn (): PlaybookLimits => PlaybookLimits::fromConfig());
 
         // Every contract resolves from its config key, as a singleton. An

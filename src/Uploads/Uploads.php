@@ -22,9 +22,11 @@ class Uploads
 {
     public function stage(Principal $principal, UploadedFile $file): Upload
     {
-        $disk = (string) config('mcp-kit.uploads.disk', 'local');
+        $disk = $this->disk();
         $handle = 'up_'.Str::random(32);
 
+        // storeAs streams the file to the disk, so a large upload is never
+        // held in memory, on a local disk or a bucket alike.
         $path = $file->storeAs(
             (string) config('mcp-kit.uploads.path', 'mcp-uploads'),
             $handle,
@@ -120,12 +122,62 @@ class Uploads
     }
 
     /**
+     * A readable local path to the staged bytes. On a local disk that is
+     * the file itself; on any other disk (S3, R2) the object is streamed
+     * into a temp file once per request, removed when the request ends.
+     */
+    public function localPath(Upload $upload): string
+    {
+        if ($this->isLocal($upload->disk)) {
+            return Storage::disk($upload->disk)->path($upload->path);
+        }
+
+        return app(StagedCopies::class)->pathFor($upload);
+    }
+
+    /**
+     * The staged bytes as a stream, from whatever disk holds them. The
+     * caller closes it.
+     *
+     * @return resource
+     */
+    public function readStream(Upload $upload)
+    {
+        $stream = Storage::disk($upload->disk)->readStream($upload->path);
+
+        if (! is_resource($stream)) {
+            throw new \RuntimeException("mcp-kit: staged file `{$upload->handle}` could not be read from disk '{$upload->disk}'.");
+        }
+
+        return $stream;
+    }
+
+    /**
+     * The disk new uploads are staged on: `uploads.disk`, MCP_UPLOADS_DISK.
+     */
+    public function disk(): string
+    {
+        return (string) config('mcp-kit.uploads.disk', 'local') ?: 'local';
+    }
+
+    /**
+     * Whether a disk keeps its files on this machine, so path() is a real
+     * file. Judged by the configured driver: anything else gets a copy.
+     */
+    public function isLocal(string $disk): bool
+    {
+        return config("filesystems.disks.{$disk}.driver") === 'local';
+    }
+
+    /**
      * Expired rows go with their files.
      */
     public function prune(): int
     {
         $pruned = 0;
 
+        // Each row names the disk it was staged on, so files staged before
+        // MCP_UPLOADS_DISK changed are still deleted where they are.
         Upload::query()->where('expires_at', '<', now())->orderBy('id')->chunkById(100, function ($expired) use (&$pruned): void {
             foreach ($expired as $upload) {
                 Storage::disk($upload->disk)->delete($upload->path);

@@ -7,7 +7,6 @@ namespace HeiHallo\McpKit\Tools\Concerns;
 use HeiHallo\McpKit\Contracts\PrincipalResolver;
 use HeiHallo\McpKit\Models\Upload;
 use HeiHallo\McpKit\Uploads\Uploads;
-use Illuminate\Support\Facades\Storage;
 use Laravel\Mcp\Request;
 
 /**
@@ -54,11 +53,25 @@ trait AcceptsUploads
     }
 
     /**
-     * Absolute path of the staged bytes, for copying into the real home.
+     * Absolute path of a readable local file with the staged bytes, for
+     * copying into the real home. On a local staging disk it is the staged
+     * file; on S3 or R2 it is a temp copy made once per request and deleted
+     * when the request ends — copy from it, do not keep the path.
      */
     protected function stagedPath(Upload $upload): string
     {
-        return Storage::disk($upload->disk)->path($upload->path);
+        return app(Uploads::class)->localPath($upload);
+    }
+
+    /**
+     * The staged bytes as a stream, read straight from the staging disk
+     * with no temp copy. Close it when done.
+     *
+     * @return resource
+     */
+    protected function stagedStream(Upload $upload)
+    {
+        return app(Uploads::class)->readStream($upload);
     }
 
     /**

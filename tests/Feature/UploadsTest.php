@@ -6,6 +6,8 @@ use HeiHallo\McpKit\Contracts\GroundRules;
 use HeiHallo\McpKit\Models\Upload;
 use HeiHallo\McpKit\Testing\Mcp;
 use HeiHallo\McpKit\Tests\Fixtures\Models\Thing;
+use HeiHallo\McpKit\Uploads\StagedCopies;
+use HeiHallo\McpKit\Uploads\Uploads;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
@@ -368,4 +370,109 @@ test('the browser page keeps the link\'s lock: expired or changed shows no form'
 
     $this->travel(31)->minutes();
     $this->get($link)->assertForbidden()->assertDontSee('type="file"', false);
+});
+
+/*
+ * The staging disk can be any filesystem disk. On Laravel Cloud the local
+ * disk is per instance, so the upload and the tool call may land on two
+ * machines; a bucket fixes that. Tools keep getting a readable local path.
+ */
+
+function bootUploadsOnBucket(): void
+{
+    config()->set('mcp-kit.uploads.enabled', true);
+    config()->set('mcp-kit.uploads.disk', 's3');
+    // Faked, but the configured driver stays 's3': the kit treats it as remote.
+    Storage::fake('s3');
+    require __DIR__.'/../../routes/uploads.php';
+    Route::getRoutes()->refreshNameLookups();
+}
+
+test('the staging disk reads MCP_UPLOADS_DISK and stays local by default', function () {
+    $config = file_get_contents(__DIR__.'/../../config/mcp-kit.php');
+
+    expect($config)->toContain("'disk' => env('MCP_UPLOADS_DISK', 'local')")
+        ->and(config('mcp-kit.uploads.disk'))->toBe('local');
+});
+
+test('on a bucket the file is staged there, and a tool reads it through a temp copy that is gone after the call', function () {
+    bootUploadsOnBucket();
+    Storage::fake('local');
+    $token = acmeToken(acmeUser(), ['acme:things:read', 'acme:things:write']);
+    $thing = Thing::query()->create(['name' => 'Widget']);
+
+    $handle = postUpload($token, UploadedFile::fake()->createWithContent('manual.pdf', 'BUCKET BYTES'))
+        ->assertCreated()
+        ->json('upload');
+
+    $upload = Upload::query()->where('handle', $handle)->sole();
+
+    expect($upload->disk)->toBe('s3')
+        ->and(Storage::disk('s3')->get($upload->path))->toBe('BUCKET BYTES')
+        ->and(Storage::disk('local')->exists($upload->path))->toBeFalse();
+
+    $reply = json_decode((string) Mcp::call($token, '/mcp/acme', 'attach_file', ['id' => $thing->id, 'upload' => $handle])
+        ->json('result.content.0.text'), true);
+
+    expect($reply['bytes'])->toBe(12)
+        ->and($reply['sha256'])->toBe(hash('sha256', 'BUCKET BYTES'))
+        // A temp copy, not the fake bucket's own file…
+        ->and($reply['path'])->not->toBe(Storage::disk('s3')->path($upload->path))
+        // …and removed when the request terminated.
+        ->and(file_exists($reply['path']))->toBeFalse()
+        ->and(app(StagedCopies::class)->paths())->toBe([]);
+});
+
+test('on a bucket the same upload is copied once per request, and flush removes it', function () {
+    bootUploadsOnBucket();
+    $token = acmeToken(acmeUser(), ['acme:things:read']);
+
+    $handle = postUpload($token, UploadedFile::fake()->createWithContent('a.csv', 'a;b;c'))->json('upload');
+    $upload = Upload::query()->where('handle', $handle)->sole();
+    $uploads = app(Uploads::class);
+
+    $first = $uploads->localPath($upload);
+    $second = $uploads->localPath($upload);
+
+    expect($first)->toBe($second)
+        ->and(file_get_contents($first))->toBe('a;b;c')
+        ->and(stream_get_contents($stream = $uploads->readStream($upload)))->toBe('a;b;c');
+    fclose($stream);
+
+    app(StagedCopies::class)->flush();
+
+    expect(file_exists($first))->toBeFalse();
+});
+
+test('on the local disk stagedPath is the staged file itself, with no copy', function () {
+    bootUploads();
+    $token = acmeToken(acmeUser(), ['acme:things:read', 'acme:things:write']);
+    $thing = Thing::query()->create(['name' => 'Widget']);
+
+    $handle = postUpload($token, UploadedFile::fake()->createWithContent('lokal.pdf', 'LOCAL'))->json('upload');
+    $upload = Upload::query()->where('handle', $handle)->sole();
+
+    $reply = json_decode((string) Mcp::call($token, '/mcp/acme', 'attach_file', ['id' => $thing->id, 'upload' => $handle])
+        ->json('result.content.0.text'), true);
+
+    expect($upload->disk)->toBe('local')
+        ->and($reply['path'])->toBe(Storage::disk('local')->path($upload->path))
+        ->and(file_exists($reply['path']))->toBeTrue()
+        ->and(app(StagedCopies::class)->paths())->toBe([]);
+});
+
+test('prune deletes expired files from the bucket they were staged on', function () {
+    bootUploadsOnBucket();
+    $token = acmeToken(acmeUser(), ['acme:things:read']);
+
+    $handle = postUpload($token, UploadedFile::fake()->createWithContent('gammel.pdf', 'OLD'))->json('upload');
+    $upload = Upload::query()->where('handle', $handle)->sole();
+    $upload->forceFill(['expires_at' => now()->subDay()])->save();
+
+    expect(Storage::disk('s3')->exists($upload->path))->toBeTrue();
+
+    test()->artisan('mcp-kit:prune')->assertSuccessful();
+
+    expect(Upload::query()->where('handle', $handle)->exists())->toBeFalse()
+        ->and(Storage::disk('s3')->exists($upload->path))->toBeFalse();
 });

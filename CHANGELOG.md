@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.35.0 — 2026-11-30
+
+- **Staged uploads work on any filesystem disk.** `uploads.disk` was fixed to `local`, and on Laravel Cloud the local disk belongs to one instance and is wiped on deploy: an upload could land on one replica and the tool call on another, so apps there kept uploads off. Now `uploads.disk` reads `MCP_UPLOADS_DISK` (default `local`, so nothing changes until an app sets it). On Cloud, set it to the disk name of the environment's private bucket.
+- **`stagedPath()` keeps its promise on a bucket.** It returns a readable local file, as before, so tools that build an `UploadedFile` from it or copy from it need no change. On a disk whose driver is not `local`, the object is streamed into a temp file once per request and the file is deleted when the request or command ends. On the local disk it is still the staged file itself, with no copy.
+- **`stagedStream()`** on `AcceptsUploads` gives the staged bytes as a stream straight from the disk, for a tool that would rather not have a temp copy. `Uploads::localPath()` and `Uploads::readStream()` do the same outside a tool.
+- `mcp-kit:prune` deletes each expired file from the disk it was staged on, so files staged before `MCP_UPLOADS_DISK` changed are still removed.
+
 ## v1.34.0 — 2026-11-27
 
 - **National id numbers are redacted in the audit trail.** AFPT Flex's `update_student` takes a student's fødselsnummer as `ssn`, and the sanitizer redacted credentials only, so the number was stored in plain text in `activity_log` and the `mcp` log channel, on the preview and again on confirm. `ssn`, `personnummer`, `fodselsnummer`, `fødselsnummer` and `national_id` are now stored as `[REDACTED]`, at any depth. The whole key must match, in any case: `ssn_on_file` is kept. Rows written before this release still hold the numbers; an app that ran such a tool has to clean its own `activity_log` and log files.
