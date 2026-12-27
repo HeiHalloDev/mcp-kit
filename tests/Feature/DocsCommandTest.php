@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use HeiHallo\McpKit\Docs\ToolReference;
+use HeiHallo\McpKit\Tests\Fixtures\Mcp\Tools\DeclaresAbilitiesTool;
 use HeiHallo\McpKit\Tests\Fixtures\Mcp\Tools\UpdateThingTool;
 
 beforeEach(function () {
@@ -25,6 +26,11 @@ test('the reference lists every tool with server, domain, ability and type', fun
         ->and($tools[4]['annotations'])->toBe(['IsIdempotent'])
         ->and($reference->abilitiesFor(UpdateThingTool::class))->toBe(['acme:things:write'])
         ->and($reference->inventory())->toBe(['acme' => ['admin_only', 'attach_file', 'list_things', 'log_event', 'update_thing'], 'reports' => ['monthly_numbers']]);
+});
+
+test('a tool that declares its abilities is asked instead of its source being read', function () {
+    expect(app(ToolReference::class)->abilitiesFor(DeclaresAbilitiesTool::class))
+        ->toBe(['acme:things:read', 'acme:things:write']);
 });
 
 test('mcp:docs writes between the markers, keeps prose and --check fails when stale', function () {

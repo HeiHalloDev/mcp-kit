@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.36.0 — unreleased
+
+- **A tool can declare its abilities.** `ToolReference::abilitiesFor()` reads them out of the tool's source, which cannot work for a tool in a package whose prefix comes from the app's config. A tool may now have `public static function abilities(): array`, and that is the whole answer for the docs, the guards and the list of granted tools. A tool without it is read as before.
+
 ## v1.35.0 — 2026-11-30
 
 - **Staged uploads work on any filesystem disk.** `uploads.disk` was fixed to `local`, and on Laravel Cloud the local disk belongs to one instance and is wiped on deploy: an upload could land on one replica and the tool call on another, so apps there kept uploads off. Now `uploads.disk` reads `MCP_UPLOADS_DISK` (default `local`, so nothing changes until an app sets it). On Cloud, set it to the disk name of the environment's private bucket.

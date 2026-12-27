@@ -15,6 +15,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
 use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 use ReflectionClass;
+use ReflectionMethod;
 use RuntimeException;
 use Throwable;
 
@@ -284,11 +285,22 @@ class ToolReference
      * ability literals with a catalogue prefix, which catches both the
      * usual inline check and tools that choose an ability at runtime.
      *
+     * A tool that ships in a package cannot write its ability down, since
+     * the prefix is the app's. It declares them in a static abilities(),
+     * which is then the whole answer.
+     *
      * @param  class-string  $tool
      * @return list<string>
      */
     public function abilitiesFor(string $tool): array
     {
+        if (method_exists($tool, 'abilities') && (new ReflectionMethod($tool, 'abilities'))->isStatic()) {
+            $declared = array_values(array_unique($tool::abilities()));
+            sort($declared);
+
+            return $declared;
+        }
+
         $prefixes = $this->catalogue->prefixes();
 
         if ($prefixes === []) {
