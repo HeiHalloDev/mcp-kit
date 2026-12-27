@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.36.0 — unreleased
+## v1.36.0 — 2026-12-27
 
 - **A tool can declare its abilities.** `ToolReference::abilitiesFor()` reads them out of the tool's source, which cannot work for a tool in a package whose prefix comes from the app's config. A tool may now have `public static function abilities(): array`, and that is the whole answer for the docs, the guards and the list of granted tools. A tool without it is read as before.
 
